@@ -5,6 +5,12 @@ const nextConfig = {
   // Needed by the container image; harmless on other hosts.
   output: process.env.BUILD_STANDALONE === '1' ? 'standalone' : undefined,
 
+  // The curated adapter reads these JSON files via a dynamic filename at
+  // runtime, so Next's file tracer cannot discover them automatically.
+  outputFileTracingIncludes: {
+    '/api/cron/ingest': ['./src/scrapers/data/**/*'],
+  },
+
   // No next/image usage in the app, and a wildcard remotePatterns entry is the
   // exact configuration the Image Optimizer denial-of-service advisory targets.
   // If company logos are added later, list the specific hosts here.
