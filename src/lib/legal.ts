@@ -28,7 +28,7 @@ export const LEGAL = {
   address: '',
 
   productName: 'Joppo',
-  siteUrl: 'https://joppo-sand.vercel.app',
+  siteUrl: 'https://joppo.vercel.app',
 
   /** Days after payment within which a refund is given without question. */
   refundWindowDays: 7,

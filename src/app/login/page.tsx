@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation';
 import Link from 'next/link';
-import { currentUserId, googleEnabled } from '@/lib/auth';
+import { currentUserId, getAuthConfigStatus } from '@/lib/auth';
 import { getEntitlement, nextStep } from '@/lib/entitlement';
 import { Wordmark } from '@/components/landing/wordmark';
 import { LoginForm } from '@/components/app/login-form';
@@ -15,10 +15,14 @@ export default async function LoginPage({
   searchParams: Promise<{ plan?: string; error?: string }>;
 }) {
   const params = await searchParams;
-  const userId = await currentUserId();
-  if (userId) {
-    const entitlement = await getEntitlement(userId);
-    redirect(nextStep(entitlement));
+  const authConfig = getAuthConfigStatus();
+
+  if (authConfig.hasDatabase && authConfig.hasSecret) {
+    const userId = await currentUserId();
+    if (userId) {
+      const entitlement = await getEntitlement(userId);
+      redirect(nextStep(entitlement));
+    }
   }
 
   return (
@@ -48,7 +52,11 @@ export default async function LoginPage({
           </p>
         ) : null}
 
-        <LoginForm googleEnabled={googleEnabled} plan={params.plan} />
+        <LoginForm
+          googleEnabled={authConfig.hasGoogle}
+          missingEnv={authConfig.missing}
+          plan={params.plan}
+        />
       </div>
 
       <p className="relative mt-6 max-w-[380px] text-center text-[11.5px] leading-relaxed text-white/25">

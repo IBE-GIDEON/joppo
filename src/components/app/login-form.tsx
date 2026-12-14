@@ -7,20 +7,23 @@ import { Button } from '@/components/ui/button';
 
 export function LoginForm({
   googleEnabled,
+  missingEnv = [],
   plan,
 }: {
   googleEnabled: boolean;
+  missingEnv?: string[];
   plan?: string;
 }) {
   const [busy, setBusy] = useState(false);
 
   const callbackUrl = plan ? `/onboarding?plan=${encodeURIComponent(plan)}` : '/onboarding';
 
-  if (!googleEnabled) {
+  if (!googleEnabled || missingEnv.length > 0) {
+    const vars =
+      missingEnv.length > 0 ? missingEnv.join(', ') : 'GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET';
     return (
       <p className="mt-7 rounded-[6px] border border-amber-400/20 bg-amber-400/[0.07] p-3.5 text-[12.5px] leading-relaxed text-amber-200/80">
-        Sign-in is not configured on this deployment. Set GOOGLE_CLIENT_ID and
-        GOOGLE_CLIENT_SECRET in the environment.
+        Sign-in is not configured on this deployment. Set {vars} in the environment.
       </p>
     );
   }

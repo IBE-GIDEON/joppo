@@ -52,12 +52,14 @@ function roleScoped(condition: Prisma.ListingWhereInput): Prisma.ListingWhereInp
  * Detecting the provider from the connection string keeps search behaving
  * identically on a local SQLite file and on Supabase.
  */
-const IS_POSTGRES = /^postgres(ql)?:\/\//i.test(process.env.DATABASE_URL ?? '');
+function isPostgres(): boolean {
+  return /^postgres(ql)?:\/\//i.test(process.env.DATABASE_URL ?? '');
+}
 
 /** Case-insensitive substring match on either provider. */
 function like(term: string) {
   return (
-    IS_POSTGRES ? { contains: term, mode: 'insensitive' } : { contains: term }
+    isPostgres() ? { contains: term, mode: 'insensitive' } : { contains: term }
   ) as { contains: string };
 }
 

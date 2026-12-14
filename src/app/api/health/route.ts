@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/db';
+import { getAuthConfigStatus } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,6 +14,26 @@ export const dynamic = 'force-dynamic';
  */
 export async function GET() {
   const started = Date.now();
+  const authConfig = getAuthConfigStatus();
+  const config = {
+    database: authConfig.hasDatabase,
+    authSecret: authConfig.hasSecret,
+    googleOAuth: authConfig.hasGoogle,
+    nextAuthUrl: Boolean(process.env.NEXTAUTH_URL?.trim()),
+    cronSecret: Boolean(process.env.CRON_SECRET?.trim()),
+  };
+
+  if (!authConfig.hasDatabase) {
+    return NextResponse.json(
+      {
+        status: 'down',
+        error: 'DATABASE_URL is not set in the environment.',
+        config,
+        dbLatencyMs: Date.now() - started,
+      },
+      { status: 503, headers: { 'Cache-Control': 'no-store' } },
+    );
+  }
 
   try {
     const [listings, sources] = await Promise.all([
@@ -33,7 +54,7 @@ export async function GET() {
     // A crawl cycle should complete well inside a day. Longer means the cron
     // has stopped and the catalogue is quietly going stale.
     const crawlHealthy = hoursSinceOldestCrawl === null || hoursSinceOldestCrawl < 36;
-    const healthy = listings > 0 && sources > 0 && crawlHealthy;
+    const healthy = listings > 0 && sources > 0 && crawlHealthy && authConfig.ready;
 
     return NextResponse.json(
       {
@@ -41,6 +62,7 @@ export async function GET() {
         listings,
         sources,
         hoursSinceOldestCrawl,
+        config,
         dbLatencyMs: Date.now() - started,
       },
       { status: healthy ? 200 : 503, headers: { 'Cache-Control': 'no-store' } },
@@ -50,6 +72,7 @@ export async function GET() {
       {
         status: 'down',
         error: err instanceof Error ? err.message.slice(0, 200) : 'database unreachable',
+        config,
         dbLatencyMs: Date.now() - started,
       },
       { status: 503, headers: { 'Cache-Control': 'no-store' } },
