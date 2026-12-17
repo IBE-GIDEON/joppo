@@ -58,7 +58,7 @@ export const SOURCE_SEEDS: SourceSeed[] = [
     ['posthog', 'PostHog'],
     ['supabase', 'Supabase'],
     ['replit', 'Replit'],
-    ['cursor', 'Cursor'],
+    ['perplexity', 'Perplexity'],
   ].map(([token, label]) => ({ kind: 'ashby', token, label, category: 'JOB' as Category })),
 
   // ---------------------------------------------------------- smartrecruiters
