@@ -41,11 +41,6 @@ export default function PrivacyPage() {
           store.
         </p>
         <p>
-          <strong>Payments.</strong> A reference, the amount, the plan and whether it
-          succeeded. <strong>Card details never reach us.</strong> They go directly to
-          Paystack.
-        </p>
-        <p>
           <strong>Technical data.</strong> Standard server logs kept by our host, including
           IP address and browser, used to keep the service running and secure.
         </p>
@@ -59,11 +54,7 @@ export default function PrivacyPage() {
         <ul>
           <li>
             <strong>To provide what you asked for.</strong> Your account, your filters and
-            your access exist to deliver the service you signed up to.
-          </li>
-          <li>
-            <strong>Because the law requires it.</strong> Payment records must be kept for
-            tax and accounting.
+            your saved items exist to deliver the service you signed up to.
           </li>
           <li>
             <strong>Because we have a legitimate interest.</strong> Keeping the service
@@ -93,19 +84,16 @@ export default function PrivacyPage() {
       <Section n={5} title="Where it lives">
         <p>
           Your account and preferences are stored in Frankfurt, Germany. Some providers,
-          notably Google and Paystack, operate internationally, so data may be processed
-          outside your country under the safeguards those providers maintain.
+          notably Google, operate internationally, so data may be processed outside your
+          country under the safeguards those providers maintain.
         </p>
       </Section>
 
       <Section n={6} title="How long we keep it">
         <ul>
           <li>
-            <strong>Account and preferences.</strong> Until you ask us to delete them.
-          </li>
-          <li>
-            <strong>Payment records.</strong> Up to seven years, because tax law requires
-            it, even after your account is deleted.
+            <strong>Account and preferences.</strong> Until you delete your account or ask
+            us to delete them.
           </li>
           <li>
             <strong>Server logs.</strong> A short period set by our host, then discarded.
@@ -132,9 +120,7 @@ export default function PrivacyPage() {
       <Section n={8} title="Security">
         <p>
           Traffic is encrypted in transit. We never store passwords, because sign-in is
-          handled by Google. Access to the database is restricted, and paid listing details
-          are withheld at the database query itself rather than merely hidden in the page,
-          so unpaid accounts are never sent data they have not paid for.
+          handled by Google, and access to the database is restricted.
         </p>
         <p>
           No system is perfectly secure. If a breach affects you, we will tell you and the

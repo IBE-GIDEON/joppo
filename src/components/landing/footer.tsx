@@ -10,8 +10,8 @@ export function ClosingCta() {
       <div className="relative mx-auto max-w-2xl text-center">
         <h2 className="h-section">Stop competing with everyone.</h2>
         <p className="lede mt-4">
-          The opportunities worth having were never on the boards. Three dollars gets
-          you a week of looking where nobody else is.
+          The opportunities worth having were never on the boards. Start looking where
+          nobody else is.
         </p>
         <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
           <Button asChild size="lg" className="w-full sm:w-auto">
@@ -20,12 +20,9 @@ export function ClosingCta() {
             </Link>
           </Button>
           <Button asChild variant="secondary" size="lg" className="w-full sm:w-auto">
-            <a href="#pricing">See pricing</a>
+            <a href="#how">How it works</a>
           </Button>
         </div>
-        <p className="mt-4 text-[12px] text-white/25">
-          From $3. Cancel any time. No auto-renew trap.
-        </p>
       </div>
     </section>
   );
@@ -40,11 +37,11 @@ export function Footer() {
           <Wordmark />
           <nav className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2">
             {[
-              { href: '#pricing', label: 'Pricing' },
+              { href: '#categories', label: 'Categories' },
+              { href: '#how', label: 'How it works' },
               { href: '#faq', label: 'FAQ' },
               { href: '/terms', label: 'Terms' },
               { href: '/privacy', label: 'Privacy' },
-              { href: '/refunds', label: 'Refunds' },
               { href: '/login', label: 'Sign in' },
             ].map((l) => (
               <a

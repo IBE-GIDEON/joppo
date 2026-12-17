@@ -2,7 +2,6 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/db';
 import { currentUserId } from '@/lib/auth';
-import { getEntitlement } from '@/lib/entitlement';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,15 +10,10 @@ const payload = z.object({
   saved: z.boolean(),
 });
 
-/** Bookmark or un-bookmark one listing. Paid feature, so it checks access. */
+/** Bookmark or un-bookmark one listing. */
 export async function POST(req: Request) {
   const userId = await currentUserId();
   if (!userId) return NextResponse.json({ error: 'Sign in first.' }, { status: 401 });
-
-  const entitlement = await getEntitlement(userId);
-  if (!entitlement.subscribed) {
-    return NextResponse.json({ error: 'Saving requires an active plan.' }, { status: 402 });
-  }
 
   const parsed = payload.safeParse(await req.json().catch(() => ({})));
   if (!parsed.success) {

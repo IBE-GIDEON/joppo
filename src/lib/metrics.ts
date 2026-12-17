@@ -1,18 +1,11 @@
 import { prisma } from '@/lib/db';
-import { PLANS, type PlanId } from '@/lib/plans';
-import { PLAN_SEARCH_QUOTA } from '@/lib/rate-limit';
 
 /**
  * Everything the admin dashboard shows, gathered in one pass.
  *
  * All of the counting happens in Postgres and comes back as a handful of small
- * rows. That is deliberate: a Worker on the free plan gets 10ms of CPU per
- * request, so the work has to happen at the other end of the connection. Time
- * spent waiting on the database does not count against that budget; time spent
- * folding thousands of rows in JavaScript would.
- *
- * Nothing here writes, and nothing here is derived from anything the user
- * controls, so it is safe to run on every page load.
+ * rows. Nothing here writes, and nothing here is derived from anything the
+ * user controls, so it is safe to run on every page load.
  */
 
 /** Supabase's free tier ceiling. Used to project when storage runs out. */
@@ -29,13 +22,9 @@ export interface PersonRow {
   name: string | null;
   joined: Date;
   onboarded: boolean;
-  plan: string | null;
-  subStatus: string | null;
-  expires: Date | null;
-  paidMinor: number;
-  payments: number;
+  savedListings: number;
+  savedSearches: number;
   searches: number;
-  quota: number;
 }
 
 export interface Metrics {
@@ -49,28 +38,6 @@ export interface Metrics {
     onboarded: number;
     onboardRate: number;
     signupSeries: Point[];
-  };
-
-  money: {
-    grossMinor: number;
-    monthMinor: number;
-    last30Minor: number;
-    currency: string;
-    payingUsers: number;
-    conversionRate: number;
-    arpuMinor: number;
-    byStatus: { status: string; count: number; minor: number }[];
-    revenueSeries: Point[];
-  };
-
-  subs: {
-    active: number;
-    lapsed: number;
-    byPlan: { plan: string; active: number; lapsed: number }[];
-    expiringSoon: PersonRow[];
-    churnRate: number;
-    /** When the last still-valid subscription lapses. */
-    lastAccessEndsAt: Date | null;
   };
 
   usage: {
@@ -112,7 +79,6 @@ export interface Metrics {
   };
 
   people_list: PersonRow[];
-  troubles: { reference: string; email: string | null; status: string; minor: number; at: Date }[];
 }
 
 /** Postgres returns bigint for count(); every count below is cast to int. */
@@ -127,11 +93,6 @@ export async function collectMetrics(): Promise<Metrics> {
   const [
     peopleRow,
     signupRows,
-    moneyRow,
-    statusRows,
-    revenueRows,
-    subRows,
-    expiryRow,
     catalogueRow,
     categoryRows,
     sourceRow,
@@ -139,9 +100,7 @@ export async function collectMetrics(): Promise<Metrics> {
     sizeRow,
     usageRows,
     rosterRows,
-    troubleRows,
     snapshotRows,
-    expiringRows,
     busiestRows,
   ] = await Promise.all([
     prisma.$queryRawUnsafe<Row[]>(`
@@ -156,38 +115,6 @@ export async function collectMetrics(): Promise<Metrics> {
       FROM generate_series(CURRENT_DATE - INTERVAL '29 days', CURRENT_DATE, INTERVAL '1 day') d
       LEFT JOIN "User" u ON u."createdAt" >= d AND u."createdAt" < d + INTERVAL '1 day'
       GROUP BY d ORDER BY d`),
-
-    prisma.$queryRawUnsafe<Row[]>(`
-      SELECT COALESCE(SUM(amount) FILTER (WHERE status = 'success'), 0)::int AS gross,
-             COALESCE(SUM(amount) FILTER (WHERE status = 'success'
-               AND "createdAt" >= date_trunc('month', now())), 0)::int AS month,
-             COALESCE(SUM(amount) FILTER (WHERE status = 'success'
-               AND "createdAt" >= now() - INTERVAL '30 days'), 0)::int AS last30,
-             COUNT(DISTINCT "userId") FILTER (WHERE status = 'success')::int AS paying
-      FROM "Payment"`),
-
-    prisma.$queryRawUnsafe<Row[]>(`
-      SELECT status, COUNT(*)::int AS count, COALESCE(SUM(amount), 0)::int AS minor
-      FROM "Payment" GROUP BY status ORDER BY count DESC`),
-
-    prisma.$queryRawUnsafe<Row[]>(`
-      SELECT to_char(d, 'YYYY-MM-DD') AS day,
-             COALESCE(SUM(p.amount), 0)::int AS value
-      FROM generate_series(CURRENT_DATE - INTERVAL '29 days', CURRENT_DATE, INTERVAL '1 day') d
-      LEFT JOIN "Payment" p ON p."createdAt" >= d AND p."createdAt" < d + INTERVAL '1 day'
-                           AND p.status = 'success'
-      GROUP BY d ORDER BY d`),
-
-    prisma.$queryRawUnsafe<Row[]>(`
-      SELECT plan,
-             COUNT(*) FILTER (WHERE status = 'active' AND "currentPeriodEnd" > now())::int AS active,
-             COUNT(*) FILTER (WHERE "currentPeriodEnd" IS NOT NULL
-                              AND "currentPeriodEnd" <= now())::int AS lapsed
-      FROM "Subscription" GROUP BY plan`),
-
-    prisma.$queryRawUnsafe<Row[]>(`
-      SELECT MAX("currentPeriodEnd") AS last_end
-      FROM "Subscription" WHERE status = 'active' AND "currentPeriodEnd" > now()`),
 
     prisma.$queryRawUnsafe<Row[]>(`
       SELECT COUNT(*) FILTER (WHERE active)::int AS active,
@@ -217,17 +144,11 @@ export async function collectMetrics(): Promise<Metrics> {
 
     prisma.$queryRawUnsafe<Row[]>(`SELECT pg_database_size(current_database())::float8 AS bytes`),
 
-    // The monthly quota rows are the only durable record of search volume: the
-    // hourly burst rows expire within the hour by design.
     prisma.$queryRawUnsafe<Row[]>(`
       SELECT REPLACE("key", 'q:', '') AS user_id, "count"::int AS count
       FROM "Usage"
       WHERE "key" LIKE 'q:%' AND "window" = to_char(now(), 'YYYY-MM')`),
 
-    // The page of people is chosen before anything is joined to it. Grouping
-    // first and taking 300 at the end meant aggregating every user against
-    // every payment on each page load, which is fine at a few thousand people
-    // and quietly quadratic well before a hundred thousand.
     prisma.$queryRawUnsafe<Row[]>(`
       WITH page AS (
         SELECT id, email, name, "createdAt"
@@ -235,50 +156,24 @@ export async function collectMetrics(): Promise<Metrics> {
       )
       SELECT u.id, u.email, u.name, u."createdAt" AS joined,
              pr."completedAt" AS onboarded,
-             s.plan, s.status AS sub_status, s."currentPeriodEnd" AS expires,
-             COALESCE(SUM(p.amount) FILTER (WHERE p.status = 'success'), 0)::int AS paid_minor,
-             COUNT(p.id) FILTER (WHERE p.status = 'success')::int AS payments
+             (SELECT COUNT(*)::int FROM "SavedListing" sl WHERE sl."userId" = u.id) AS saved_listings,
+             (SELECT COUNT(*)::int FROM "SavedSearch" ss WHERE ss."userId" = u.id) AS saved_searches
       FROM page u
       LEFT JOIN "Profile" pr ON pr."userId" = u.id
-      LEFT JOIN "Subscription" s ON s."userId" = u.id
-      LEFT JOIN "Payment" p ON p."userId" = u.id
-      GROUP BY u.id, u.email, u.name, u."createdAt", pr."completedAt",
-               s.plan, s.status, s."currentPeriodEnd"
       ORDER BY u."createdAt" DESC`),
 
-    prisma.$queryRawUnsafe<Row[]>(`
-      SELECT p.reference, u.email, p.status, p.amount::int AS minor, p."createdAt" AS at
-      FROM "Payment" p LEFT JOIN "User" u ON u.id = p."userId"
-      WHERE p.status <> 'success'
-      ORDER BY p."createdAt" DESC LIMIT 20`),
-
-    // Cast out of bigint here: Prisma hands BigInt back otherwise, which does
-    // not survive JSON and is not worth the precision for a byte count.
     prisma.$queryRawUnsafe<Row[]>(`
       SELECT "takenAt", "dbBytes"::float8 AS bytes, listings::int AS listings
       FROM "Snapshot" WHERE "takenAt" >= now() - INTERVAL '30 days'
       ORDER BY "takenAt" ASC`),
 
-    // Asked of the whole table, not of the visible page of people. Deriving
-    // these from the newest 300 meant an older customer about to lapse, or the
-    // heaviest searcher on the service, silently stopped being listed once the
-    // 301st person signed up.
     prisma.$queryRawUnsafe<Row[]>(`
       SELECT u.id, u.email, u.name, u."createdAt" AS joined,
-             s.plan, s.status AS sub_status, s."currentPeriodEnd" AS expires
-      FROM "Subscription" s JOIN "User" u ON u.id = s."userId"
-      WHERE s.status = 'active'
-        AND s."currentPeriodEnd" > now()
-        AND s."currentPeriodEnd" < now() + INTERVAL '7 days'
-      ORDER BY s."currentPeriodEnd" ASC LIMIT 25`),
-
-    prisma.$queryRawUnsafe<Row[]>(`
-      SELECT u.id, u.email, u.name, u."createdAt" AS joined,
-             s.plan, s.status AS sub_status, s."currentPeriodEnd" AS expires,
+             pr."completedAt" AS onboarded,
              usg."count"::int AS searches
       FROM "Usage" usg
       JOIN "User" u ON u.id = REPLACE(usg."key", 'q:', '')
-      LEFT JOIN "Subscription" s ON s."userId" = u.id
+      LEFT JOIN "Profile" pr ON pr."userId" = u.id
       WHERE usg."key" LIKE 'q:%' AND usg."window" = to_char(now(), 'YYYY-MM')
       ORDER BY usg."count" DESC LIMIT 10`),
   ]);
@@ -291,7 +186,6 @@ export async function collectMetrics(): Promise<Metrics> {
   }
 
   const toPerson = (r: Row): PersonRow => {
-    const plan = (r.plan as string | null) ?? null;
     const id = String(r.id);
     return {
       id,
@@ -299,61 +193,29 @@ export async function collectMetrics(): Promise<Metrics> {
       name: (r.name as string | null) ?? null,
       joined: new Date(r.joined as string),
       onboarded: Boolean(r.onboarded),
-      plan,
-      subStatus: (r.sub_status as string | null) ?? null,
-      expires: date(r.expires),
-      paidMinor: num(r.paid_minor),
-      payments: num(r.payments),
+      savedListings: num(r.saved_listings),
+      savedSearches: num(r.saved_searches),
       searches: r.searches !== undefined ? num(r.searches) : searchesByUser.get(id) ?? 0,
-      quota: plan && plan in PLAN_SEARCH_QUOTA ? PLAN_SEARCH_QUOTA[plan as PlanId] : 0,
     };
   };
 
-  const roster: PersonRow[] = rosterRows.map((r) => {
-    const plan = (r.plan as string | null) ?? null;
-    return {
-      id: String(r.id),
-      email: (r.email as string | null) ?? null,
-      name: (r.name as string | null) ?? null,
-      joined: new Date(r.joined as string),
-      onboarded: Boolean(r.onboarded),
-      plan,
-      subStatus: (r.sub_status as string | null) ?? null,
-      expires: date(r.expires),
-      paidMinor: num(r.paid_minor),
-      payments: num(r.payments),
-      searches: searchesByUser.get(String(r.id)) ?? 0,
-      quota: plan && plan in PLAN_SEARCH_QUOTA ? PLAN_SEARCH_QUOTA[plan as PlanId] : 0,
-    };
-  });
+  const roster = rosterRows.map(toPerson);
 
   const p = peopleRow[0] ?? {};
-  const m = moneyRow[0] ?? {};
   const c = catalogueRow[0] ?? {};
   const s = sourceRow[0] ?? {};
 
   const total = num(p.total);
   const onboarded = roster.filter((r) => r.onboarded).length;
-  const payingUsers = num(m.paying);
-
-  const activeSubs = subRows.reduce((n, r) => n + num(r.active), 0);
-  const lapsedSubs = subRows.reduce((n, r) => n + num(r.lapsed), 0);
 
   const oldestRunAt = date(s.oldest);
   const hoursSinceOldest = oldestRunAt
     ? Math.floor((Date.now() - oldestRunAt.getTime()) / 3_600_000)
     : null;
 
-  // Storage projection. Growth is measured against the catalogue rather than
-  // time, because a brand new database has no history to extrapolate from:
-  // bytes per listing multiplied by the listings a day's crawling adds.
   const dbBytes = num(sizeRow[0]?.bytes);
   const activeListings = num(c.active);
 
-  // Growth is measured, not guessed. The oldest and newest snapshots inside the
-  // window give bytes per day; with fewer than two, or with no measurable
-  // growth yet, there is no honest projection to make and the dashboard says so
-  // rather than printing a number that means nothing.
   const first = snapshotRows[0];
   const last = snapshotRows[snapshotRows.length - 1];
   let bytesPerDay = 0;
@@ -368,8 +230,6 @@ export async function collectMetrics(): Promise<Metrics> {
       ? Math.max(0, Math.round((SUPABASE_FREE_BYTES - dbBytes) / bytesPerDay))
       : null;
 
-  const expiringSoon = expiringRows.map(toPerson);
-
   return {
     generatedAt: new Date(),
 
@@ -381,38 +241,6 @@ export async function collectMetrics(): Promise<Metrics> {
       onboarded,
       onboardRate: total > 0 ? onboarded / total : 0,
       signupSeries: signupRows.map((r) => ({ day: String(r.day), value: num(r.value) })),
-    },
-
-    money: {
-      grossMinor: num(m.gross),
-      monthMinor: num(m.month),
-      last30Minor: num(m.last30),
-      currency: process.env.PAYSTACK_CURRENCY || 'USD',
-      payingUsers,
-      conversionRate: total > 0 ? payingUsers / total : 0,
-      arpuMinor: payingUsers > 0 ? Math.round(num(m.gross) / payingUsers) : 0,
-      byStatus: statusRows.map((r) => ({
-        status: String(r.status),
-        count: num(r.count),
-        minor: num(r.minor),
-      })),
-      revenueSeries: revenueRows.map((r) => ({ day: String(r.day), value: num(r.value) })),
-    },
-
-    subs: {
-      active: activeSubs,
-      lapsed: lapsedSubs,
-      byPlan: subRows.map((r) => ({
-        plan: String(r.plan),
-        active: num(r.active),
-        lapsed: num(r.lapsed),
-      })),
-      expiringSoon,
-      // Everyone who has ever held a subscription, against those whose access
-      // has run out. With one-off charges and no auto-renew, a lapse is the
-      // only form a cancellation can take.
-      churnRate: activeSubs + lapsedSubs > 0 ? lapsedSubs / (activeSubs + lapsedSubs) : 0,
-      lastAccessEndsAt: date(expiryRow[0]?.last_end),
     },
 
     usage: {
@@ -460,26 +288,5 @@ export async function collectMetrics(): Promise<Metrics> {
     },
 
     people_list: roster,
-    troubles: troubleRows.map((r) => ({
-      reference: String(r.reference),
-      email: (r.email as string | null) ?? null,
-      status: String(r.status),
-      minor: num(r.minor),
-      at: new Date(r.at as string),
-    })),
   };
-}
-
-export function money(minor: number, currency = 'USD'): string {
-  const major = minor / 100;
-  const symbol = currency === 'NGN' ? '₦' : currency === 'USD' ? '$' : '';
-  return `${symbol}${major.toLocaleString(undefined, {
-    minimumFractionDigits: major % 1 === 0 ? 0 : 2,
-    maximumFractionDigits: 2,
-  })}${symbol ? '' : ` ${currency}`}`;
-}
-
-export function planName(id: string | null): string {
-  if (!id) return '—';
-  return PLANS[id as PlanId]?.name ?? id;
 }

@@ -1,8 +1,6 @@
-import Link from 'next/link';
 import { LegalPage, Section } from '@/components/legal/legal-page';
 import { SupportLink } from '@/components/legal/support-link';
 import { LEGAL } from '@/lib/legal';
-import { PLAN_LIST } from '@/lib/plans';
 
 export const metadata = {
   title: 'Terms of Service',
@@ -46,7 +44,7 @@ export default function TermsPage() {
           </li>
           <li>
             We do not promise you a job, a grant, an interview, a reply, or any outcome at
-            all. You are paying for access to the index, nothing more.
+            all.
           </li>
         </ul>
       </Section>
@@ -71,32 +69,11 @@ export default function TermsPage() {
           someone else has got in.
         </p>
         <p>
-          One account is for one person. Do not share, sell or transfer access.
+          One account is for one person. Do not share or transfer access.
         </p>
       </Section>
 
-      <Section n={5} title="Paying for access">
-        <p>
-          Full access requires payment. Prices are shown on the site and are currently{' '}
-          {PLAN_LIST.map((p) => `$${p.price} ${p.name.toLowerCase()}`).join(', ')}.
-        </p>
-        <p>
-          <strong>These are one-off payments, not subscriptions.</strong> You are charged
-          once. Access runs for the period you bought and then stops. Nothing renews
-          automatically and there is nothing to cancel. If you want to keep using{' '}
-          {LEGAL.productName}, you buy again.
-        </p>
-        <p>
-          Payment is handled by Paystack. We never see or hold your card details. Prices may
-          change, but a change never affects a period you have already paid for.
-        </p>
-        <p>
-          Refunds are covered by our{' '}
-          <Link href="/refunds">Refund Policy</Link>.
-        </p>
-      </Section>
-
-      <Section n={6} title="What you may not do">
+      <Section n={5} title="What you may not do">
         <p>You agree not to:</p>
         <ul>
           <li>
@@ -104,20 +81,16 @@ export default function TermsPage() {
             competing product.
           </li>
           <li>Share your account, or use one account for several people.</li>
-          <li>
-            Attempt to reach paid data without paying, including through our interfaces or
-            by circumventing access controls.
-          </li>
+          <li>Circumvent rate limits or access controls.</li>
           <li>Place unreasonable automated load on the service.</li>
           <li>Use the service unlawfully, or to harass anyone.</li>
         </ul>
         <p>
-          We may suspend or close an account that does these things. Where the breach is
-          serious, we may do so without notice and without a refund.
+          We may suspend or close an account that does these things.
         </p>
       </Section>
 
-      <Section n={7} title="Our content and theirs">
+      <Section n={6} title="Our content and theirs">
         <p>
           The site, its design and its software belong to {LEGAL.legalEntity}. The listings
           belong to the organisations that published them, and we index them as factual
@@ -129,19 +102,15 @@ export default function TermsPage() {
         </p>
       </Section>
 
-      <Section n={8} title="Availability">
+      <Section n={7} title="Availability">
         <p>
           We aim to keep {LEGAL.productName} running but do not guarantee it. It may be
           unavailable for maintenance, or because something we depend on has failed. We may
-          change or withdraw features.
-        </p>
-        <p>
-          If we withdraw the service permanently while you hold paid access, we will refund
-          the unused part of what you paid.
+          change or withdraw features at any time.
         </p>
       </Section>
 
-      <Section n={9} title="Limits on our liability">
+      <Section n={8} title="Limits on our liability">
         <p>
           The service is provided as it is. To the extent the law allows, we exclude implied
           warranties, including that listings are accurate or that the service fits your
@@ -149,11 +118,7 @@ export default function TermsPage() {
         </p>
         <p>
           We are not liable for indirect or consequential loss, including lost earnings or
-          lost opportunities, arising from your use of {LEGAL.productName}.{' '}
-          <strong>
-            Our total liability to you is limited to the amount you paid us in the twelve
-            months before the claim.
-          </strong>
+          lost opportunities, arising from your use of {LEGAL.productName}.
         </p>
         <p>
           Nothing here excludes liability that cannot lawfully be excluded, including for
@@ -161,19 +126,17 @@ export default function TermsPage() {
         </p>
       </Section>
 
-      <Section n={10} title="Ending the agreement">
+      <Section n={9} title="Ending the agreement">
         <p>
-          You may stop using the service and ask us to delete your account at any time, by
-          emailing <SupportLink />. Because access is a one-off purchase, stopping does
-          not require you to cancel anything.
+          You may stop using the service and delete your account at any time from inside
+          the app or by emailing <SupportLink />.
         </p>
         <p>
-          We may close your account if you breach these terms. Where the breach was not
-          your fault or was minor, we will refund the unused part of your access.
+          We may close your account if you breach these terms.
         </p>
       </Section>
 
-      <Section n={11} title="Changes to these terms">
+      <Section n={10} title="Changes to these terms">
         <p>
           We may update these terms. The date at the top shows when they last changed. If a
           change materially reduces your rights, we will tell account holders by email
@@ -182,7 +145,7 @@ export default function TermsPage() {
         </p>
       </Section>
 
-      <Section n={12} title="Governing law">
+      <Section n={11} title="Governing law">
         <p>
           These terms are governed by the laws of {LEGAL.jurisdiction}, and its courts have
           jurisdiction over any dispute. If you are a consumer elsewhere, this does not
@@ -190,7 +153,7 @@ export default function TermsPage() {
         </p>
       </Section>
 
-      <Section n={13} title="Contact">
+      <Section n={12} title="Contact">
         <p>
           Questions about these terms go to{' '}
           <SupportLink showAddress />.

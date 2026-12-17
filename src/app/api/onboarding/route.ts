@@ -39,8 +39,7 @@ export async function POST(req: Request) {
 
   const data = parsed.data;
 
-  // The number that gets shown at the paywall is a real count against the
-  // catalogue, not a marketing figure.
+  // Store the current match count against the live catalogue for the profile.
   const matchCount = await countMatches({
     anyKeywords: data.roles.length ? data.roles : undefined,
     categories: data.categories,

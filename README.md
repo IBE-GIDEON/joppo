@@ -7,8 +7,8 @@ you to the original page so you apply at the source.
 Five categories, one search: **Jobs**, **Grants & tenders**, **Partnerships**,
 **Investment**, **Contracts**.
 
-There is no free tier. Sign in, answer the onboarding questions, see how many real
-matches you have, then pay to open them.
+Sign in with Google, answer the onboarding questions, and go straight into the live
+search index.
 
 ---
 
@@ -35,35 +35,20 @@ Get-NetTCPConnection -LocalPort 3100 -State Listen | ForEach-Object { Stop-Proce
 
 Then `npm run dev` again.
 
-### Signing in locally
-
-With no mail server configured, the magic link is **printed to the terminal running
-`npm run dev`**. Copy it from there and paste it into the browser. Nothing else is
-needed to sign in.
-
-### Paying locally
-
-`BILLING_DEV_BYPASS="1"` in `.env` lets checkout succeed without a Paystack account, so
-the whole funnel can be walked end to end. The bypass turns itself off automatically as
-soon as `PAYSTACK_SECRET_KEY` is set.
-
----
-
 ## Configuration
 
 Everything lives in `.env`. See `.env.example` for the full list.
 
 | Variable | What it does |
 | --- | --- |
-| `DATABASE_URL` | SQLite file by default |
+| `DATABASE_URL` | Postgres transaction pooler URL (port 6543) |
+| `DIRECT_URL` | Postgres direct or session pooler URL (port 5432) |
+| `NEXTAUTH_URL` | Canonical origin (e.g. `https://joppo.vercel.app`) |
 | `NEXTAUTH_SECRET` | Required. Generate with `openssl rand -base64 32` |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Turns on the Google sign-in button |
-| `EMAIL_SERVER` | SMTP connection string. Blank prints the link to the terminal |
-| `PAYSTACK_SECRET_KEY` | Turns on real checkout |
-| `PAYSTACK_CURRENCY` | `USD` by default |
-| `BILLING_DEV_BYPASS` | `1` to skip payment locally |
 | `CRON_SECRET` | Required for the hourly crawl endpoint to run at all |
 | `INGEST_BATCH` | Sources crawled per hourly run, default 10 |
+| `ADMIN_PASSWORD` | Enables `/admin` monitoring dashboard |
 
 ### Google sign-in
 
@@ -73,45 +58,6 @@ authorised redirect URI:
 ```
 http://localhost:3100/api/auth/callback/google
 ```
-
-### Paystack
-
-Register the webhook in the Paystack dashboard so subscriptions activate even if the
-customer closes the tab during redirect:
-
-```
-https://your-domain/api/paystack/webhook
-```
-
-The webhook signature is verified as an HMAC-SHA512 of the raw request body. Activation
-is idempotent, so the webhook and the browser redirect can both run for one payment
-without granting two periods.
-
-Note on currency: Paystack settles to a Nigerian, Ghanaian, South African or Kenyan
-account. Prices are configured in USD; confirm USD is enabled on your Paystack account
-before launch, or switch `PAYSTACK_CURRENCY` and the numbers in `src/lib/plans.ts`.
-
----
-
-## Pricing
-
-Defined in one place, `src/lib/plans.ts`.
-
-| Plan | Price | Length |
-| --- | --- | --- |
-| Week pass | $3 | 7 days |
-| Monthly | $10 | 30 days |
-| Yearly | $40 | 365 days |
-
-Renewing early stacks onto the time you have left rather than overwriting it.
-
-**These are one-off charges, not subscriptions.** Paystack takes a single
-payment and access expires at the end of the period. Nothing re-bills, which is
-why "no auto-renew" is on the pricing page. It also means no recurring revenue:
-every customer has to come back and pay again deliberately.
-
-Every perk listed on the pricing page is implemented. If you add one to
-`plans.ts`, build it first.
 
 ---
 
@@ -171,9 +117,8 @@ curl "https://your-domain/api/cron/ingest?token=$CRON_SECRET"
 ```
 
 **Vercel's Hobby plan allows a cron job to fire only once a day**, which is why
-`vercel.json` is set to a daily 04:00 run. That alone is not enough for a
-catalogue the pricing page says refreshes hourly, so the hourly work is done by
-GitHub instead and the Vercel job stays as a daily safety net.
+`vercel.json` is set to a daily 04:00 run. Hourly crawls are run by GitHub Actions
+and the Vercel job stays as a daily safety net.
 
 `.github/workflows/crawl.yml` calls the same endpoint every hour, free, with no
 frequency cap. Add two repository secrets under Settings, Secrets and variables,
@@ -203,36 +148,17 @@ Run `npm run ingest -- --stale=7` on a schedule in production so dead listings d
 
 ---
 
-## How the paywall works
-
-This is the part most competitors get wrong. A blur-only paywall still ships the real
-company name and apply URL in the JSON, so anyone can read it out of the network tab.
-
-In Joppo the **select list itself changes**. For a caller without an active
-subscription, `runSearch` in `src/lib/search.ts` never asks the database for the
-description, the apply URL or the company relation. There is nothing in the response to
-un-blur.
-
-Verified against the running app: an unsubscribed request returns `applyUrl: null`,
-`company.name: null`, `company.slug: null` and an empty excerpt.
-
-One honest caveat: titles are shown, and some employers put their own name in the job
-title. That leaks for those specific rows and is unavoidable while showing titles at all.
-
----
-
 ## Layout
 
 ```
 prisma/schema.prisma        one Listing table for all five categories
-src/app/                    landing, login, onboarding, unlock, search
-src/app/api/                auth, search, onboarding, paystack (init/callback/webhook)
-src/lib/search.ts           query builder, DTO shaping, the paywall
-src/lib/entitlement.ts      who may see what, and where they belong in the funnel
-src/lib/plans.ts            pricing
+src/app/                    landing, login, onboarding, search, admin
+src/app/api/                auth, search, onboarding, saved items, cron, health
+src/lib/search.ts           query builder and DTO shaping
+src/lib/entitlement.ts      sign-in and onboarding routing
 src/scrapers/               adapters, source list, runner
 src/components/landing/     marketing page
-src/components/app/         onboarding wizard, plan picker, search UI
+src/components/app/         onboarding wizard and search UI
 ```
 
 ### Filter scoping
@@ -304,7 +230,6 @@ npx wrangler secret put NEXTAUTH_URL
 npx wrangler secret put NEXTAUTH_SECRET
 npx wrangler secret put GOOGLE_CLIENT_ID
 npx wrangler secret put GOOGLE_CLIENT_SECRET
-npx wrangler secret put PAYSTACK_SECRET_KEY
 npx wrangler secret put CRON_SECRET
 ```
 
@@ -346,20 +271,13 @@ again in Project Settings, Environment Variables. Set all of these:
 | `NEXTAUTH_URL` | **Your real domain**, not localhost |
 | `NEXTAUTH_SECRET` | `openssl rand -base64 32` |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | From Google Cloud console |
-| `EMAIL_SERVER` / `EMAIL_FROM` | SMTP connection string and sender |
-| `PAYSTACK_SECRET_KEY` | Live key |
-| `NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY` | Live public key |
-| `PAYSTACK_CURRENCY` | `USD` |
 | `CRON_SECRET` | Any long random string |
 | `INGEST_BATCH` | `10` |
+| `ADMIN_PASSWORD` | Password for `/admin` |
 
-**Do not set `BILLING_DEV_BYPASS` in production.** It disarms itself once a
-Paystack key exists, but leaving it out entirely is one less thing to get wrong.
-
-Two things that must be updated outside Vercel once you have a domain:
+Update outside Vercel once you have a domain:
 
 - **Google OAuth redirect URI** must include `https://your-domain/api/auth/callback/google`.
-- **Paystack webhook URL** must be set to `https://your-domain/api/paystack/webhook`.
 
 The build command is already `prisma generate && next build`, which Vercel needs
 in order to produce a client for its own Linux runtime.

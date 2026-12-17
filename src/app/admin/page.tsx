@@ -1,7 +1,7 @@
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
 import { adminEnabled, isAdmin } from '@/lib/admin';
-import { collectMetrics, money, planName, type PersonRow } from '@/lib/metrics';
+import { collectMetrics, type PersonRow } from '@/lib/metrics';
 import { Gate, SignOut } from '@/components/admin/gate';
 import {
   Bars,
@@ -44,15 +44,6 @@ function ago(date: Date | null): string {
   return `${Math.floor(seconds / 86400)}d ago`;
 }
 
-function until(date: Date | null): string {
-  if (!date) return '—';
-  const seconds = Math.round((date.getTime() - Date.now()) / 1000);
-  if (seconds <= 0) return 'expired';
-  if (seconds < 3600) return `${Math.floor(seconds / 60)}m`;
-  if (seconds < 86400) return `${Math.floor(seconds / 3600)}h`;
-  return `${Math.floor(seconds / 86400)}d`;
-}
-
 function day(date: Date | null): string {
   return date ? date.toISOString().slice(0, 10) : '—';
 }
@@ -75,7 +66,6 @@ export default async function AdminPage() {
   if (!(await isAdmin())) return <Gate />;
 
   const m = await collectMetrics();
-  const cur = m.money.currency;
 
   const freshness: Grade =
     m.crawl.hoursSinceOldest === null
@@ -83,12 +73,8 @@ export default async function AdminPage() {
       : grade(m.crawl.hoursSinceOldest, 6, 24);
 
   const storage = grade(m.limits.dbPercent, 0.6, 0.85);
-  const churn = grade(m.subs.churnRate, 0.2, 0.4);
   const failing = grade(m.crawl.failing, 0, 3);
-
-  const stuck = m.money.byStatus
-    .filter((s) => s.status !== 'success')
-    .reduce((n, s) => n + s.count, 0);
+  const maxSearches = Math.max(1, ...m.usage.busiest.map((p) => p.searches));
 
   return (
     <main className="mx-auto max-w-[1180px] px-5 py-8">
@@ -122,26 +108,22 @@ export default async function AdminPage() {
           grade={m.people.last7 > 0 ? 'good' : 'idle'}
         />
         <Stat
-          label="Paying"
-          value={m.money.payingUsers.toLocaleString()}
-          sub={`${pct(m.money.conversionRate)} of signups`}
-          grade={m.money.payingUsers > 0 ? 'good' : 'idle'}
+          label="Onboarded"
+          value={m.people.onboarded.toLocaleString()}
+          sub={`${pct(m.people.onboardRate, 0)} of signups`}
+          grade={m.people.onboarded > 0 ? 'good' : 'idle'}
         />
         <Stat
-          label="Gross"
-          value={money(m.money.grossMinor, cur)}
-          sub={`${money(m.money.monthMinor, cur)} this month`}
-          grade={m.money.grossMinor > 0 ? 'good' : 'idle'}
+          label="Live listings"
+          value={m.catalogue.active.toLocaleString()}
+          sub={`${m.catalogue.companies.toLocaleString()} organisations`}
+          grade={m.catalogue.active > 0 ? 'good' : 'warn'}
         />
         <Stat
-          label="Active plans"
-          value={m.subs.active.toLocaleString()}
-          sub={
-            m.subs.lastAccessEndsAt
-              ? `last one ends ${day(m.subs.lastAccessEndsAt)}`
-              : 'nobody has access'
-          }
-          grade={m.subs.active > 0 ? 'good' : 'idle'}
+          label="Searches"
+          value={m.usage.searchesThisMonth.toLocaleString()}
+          sub={`${m.usage.activeSearchers} people this month`}
+          grade={m.usage.searchesThisMonth > 0 ? 'good' : 'idle'}
         />
       </div>
 
@@ -180,7 +162,7 @@ export default async function AdminPage() {
               right={`${m.crawl.ranLast24h} of ${m.crawl.enabled}`}
             />
 
-            <div className="grid gap-3 pt-1 sm:grid-cols-3">
+            <div className="grid gap-3 pt-1 sm:grid-cols-2">
               <div>
                 <div className="text-[11px] uppercase tracking-[0.14em] text-white/35">
                   Catalogue age
@@ -207,154 +189,8 @@ export default async function AdminPage() {
                   {m.crawl.neverRun} never run
                 </div>
               </div>
-              <div>
-                <div className="text-[11px] uppercase tracking-[0.14em] text-white/35">
-                  Paid access
-                </div>
-                <div className="mt-1">
-                  <Pill grade={m.subs.active > 0 ? 'good' : 'idle'}>
-                    {m.subs.lastAccessEndsAt ? until(m.subs.lastAccessEndsAt) : 'none'}
-                  </Pill>
-                </div>
-                <div className="mt-1 text-[11.5px] text-white/25">
-                  until the last plan lapses
-                </div>
-              </div>
             </div>
           </div>
-        </Panel>
-
-        <Panel title="Churn" hint="one-off charges, so a lapse is a cancellation">
-          <div className="text-[26px] font-semibold leading-none tracking-tightest text-white">
-            {pct(m.subs.churnRate, 0)}
-          </div>
-          <p className="mt-1.5 text-[12.5px] text-white/40">
-            {m.subs.lapsed} lapsed · {m.subs.active} still active
-          </p>
-          <div className="mt-3">
-            <Meter fraction={m.subs.churnRate} grade={churn} />
-          </div>
-
-          <div className="mt-4 border-t border-white/[0.06] pt-3">
-            <div className="text-[11px] uppercase tracking-[0.14em] text-white/35">
-              Expiring within 7 days
-            </div>
-            {m.subs.expiringSoon.length === 0 ? (
-              <p className="mt-2 text-[12.5px] text-white/30">Nobody.</p>
-            ) : (
-              <ul className="mt-2 space-y-1.5">
-                {m.subs.expiringSoon.slice(0, 6).map((p) => (
-                  <li key={p.id} className="flex items-center justify-between gap-2">
-                    <span className="truncate text-[12.5px] text-white/70">
-                      {personLabel(p)}
-                    </span>
-                    <span className="shrink-0 text-[12px] text-amber-300">
-                      {until(p.expires)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        </Panel>
-      </div>
-
-      {/* ----------------------------------------------------------- trends */}
-      <div className="mt-3 grid gap-3 lg:grid-cols-2">
-        <Panel title="Signups" hint="last 30 days">
-          <Bars points={m.people.signupSeries} />
-          <div className="mt-3 flex gap-5 border-t border-white/[0.06] pt-3 text-[12.5px]">
-            <span className="text-white/40">
-              Onboarded <span className="text-white/80">{m.people.onboarded}</span>
-            </span>
-            <span className="text-white/40">
-              Completion <span className="text-white/80">{pct(m.people.onboardRate, 0)}</span>
-            </span>
-            <span className="text-white/40">
-              30d <span className="text-white/80">+{m.people.last30}</span>
-            </span>
-          </div>
-        </Panel>
-
-        <Panel title="Revenue" hint="last 30 days">
-          <Bars
-            points={m.money.revenueSeries}
-            accent="emerald"
-            format={(v) => money(v, cur)}
-          />
-          <div className="mt-3 flex gap-5 border-t border-white/[0.06] pt-3 text-[12.5px]">
-            <span className="text-white/40">
-              ARPU <span className="text-white/80">{money(m.money.arpuMinor, cur)}</span>
-            </span>
-            <span className="text-white/40">
-              30d <span className="text-white/80">{money(m.money.last30Minor, cur)}</span>
-            </span>
-            <span className="text-white/40">
-              Conversion{' '}
-              <span className="text-white/80">{pct(m.money.conversionRate)}</span>
-            </span>
-          </div>
-        </Panel>
-      </div>
-
-      {/* ------------------------------------------------------ plans, usage */}
-      <div className="mt-3 grid gap-3 lg:grid-cols-3">
-        <Panel title="Plans">
-          {m.subs.byPlan.length === 0 ? (
-            <Empty>Nobody has bought anything yet.</Empty>
-          ) : (
-            <table className="w-full">
-              <thead>
-                <tr>
-                  <Th>Plan</Th>
-                  <Th right>Active</Th>
-                  <Th right>Lapsed</Th>
-                </tr>
-              </thead>
-              <tbody>
-                {m.subs.byPlan.map((p) => (
-                  <Row key={p.plan}>
-                    <Td>{planName(p.plan)}</Td>
-                    <Td right>{p.active}</Td>
-                    <Td right dim>
-                      {p.lapsed}
-                    </Td>
-                  </Row>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </Panel>
-
-        <Panel title="Payments" hint={stuck > 0 ? `${stuck} not settled` : 'all settled'}>
-          {m.money.byStatus.length === 0 ? (
-            <Empty>No payments recorded.</Empty>
-          ) : (
-            <table className="w-full">
-              <thead>
-                <tr>
-                  <Th>Status</Th>
-                  <Th right>Count</Th>
-                  <Th right>Value</Th>
-                </tr>
-              </thead>
-              <tbody>
-                {m.money.byStatus.map((s) => (
-                  <Row key={s.status}>
-                    <Td>
-                      <Pill grade={s.status === 'success' ? 'good' : s.status === 'pending' ? 'warn' : 'bad'}>
-                        {s.status}
-                      </Pill>
-                    </Td>
-                    <Td right>{s.count}</Td>
-                    <Td right dim>
-                      {money(s.minor, cur)}
-                    </Td>
-                  </Row>
-                ))}
-              </tbody>
-            </table>
-          )}
         </Panel>
 
         <Panel title="Catalogue">
@@ -387,44 +223,39 @@ export default async function AdminPage() {
         </Panel>
       </div>
 
-      {/* ------------------------------------------------------------ usage */}
-      <div className="mt-3 grid gap-3 lg:grid-cols-3">
-        <Panel title="Search usage" hint="this month" className="lg:col-span-1">
-          <Stat
-            label="Searches"
-            value={m.usage.searchesThisMonth.toLocaleString()}
-            sub={`${m.usage.activeSearchers} people searching`}
-            grade={m.usage.searchesThisMonth > 0 ? 'good' : 'idle'}
-          />
-          <p className="mt-3 text-[11.5px] text-white/25">
-            Counted from the monthly quota rows. The hourly burst counters expire
-            within the hour by design, so they are not a history.
-          </p>
+      {/* ----------------------------------------------------------- trends */}
+      <div className="mt-3 grid gap-3 lg:grid-cols-2">
+        <Panel title="Signups" hint="last 30 days">
+          <Bars points={m.people.signupSeries} />
+          <div className="mt-3 flex gap-5 border-t border-white/[0.06] pt-3 text-[12.5px]">
+            <span className="text-white/40">
+              Onboarded <span className="text-white/80">{m.people.onboarded}</span>
+            </span>
+            <span className="text-white/40">
+              Completion <span className="text-white/80">{pct(m.people.onboardRate, 0)}</span>
+            </span>
+            <span className="text-white/40">
+              30d <span className="text-white/80">+{m.people.last30}</span>
+            </span>
+          </div>
         </Panel>
 
-        <Panel title="Heaviest users" hint="searches against plan quota" className="lg:col-span-2">
+        <Panel title="Heaviest users" hint="searches this month">
           {m.usage.busiest.filter((p) => p.searches > 0).length === 0 ? (
             <Empty>Nobody has searched yet this month.</Empty>
           ) : (
             <div className="space-y-3">
               {m.usage.busiest
                 .filter((p) => p.searches > 0)
-                .map((p) => {
-                  const frac = p.quota > 0 ? p.searches / p.quota : 0;
-                  return (
-                    <Meter
-                      key={p.id}
-                      fraction={frac}
-                      grade={p.quota === 0 ? 'idle' : grade(frac, 0.7, 0.9)}
-                      label={personLabel(p)}
-                      right={
-                        p.quota > 0
-                          ? `${p.searches.toLocaleString()} / ${p.quota.toLocaleString()}`
-                          : `${p.searches.toLocaleString()} (no plan)`
-                      }
-                    />
-                  );
-                })}
+                .map((p) => (
+                  <Meter
+                    key={p.id}
+                    fraction={p.searches / maxSearches}
+                    grade="good"
+                    label={personLabel(p)}
+                    right={p.searches.toLocaleString()}
+                  />
+                ))}
             </div>
           )}
         </Panel>
@@ -440,55 +271,40 @@ export default async function AdminPage() {
             <Empty>No signups yet.</Empty>
           ) : (
             <div className="-mx-4 overflow-x-auto px-4">
-              <table className="w-full min-w-[820px]">
+              <table className="w-full min-w-[640px]">
                 <thead>
                   <tr className="border-b border-white/[0.08]">
                     <Th>Person</Th>
                     <Th>Joined</Th>
                     <Th>Onboarded</Th>
-                    <Th>Plan</Th>
-                    <Th right>Paid</Th>
-                    <Th right>Payments</Th>
+                    <Th right>Saved listings</Th>
+                    <Th right>Saved searches</Th>
                     <Th right>Searches</Th>
-                    <Th right>Access</Th>
                   </tr>
                 </thead>
                 <tbody>
-                  {m.people_list.map((p) => {
-                    const live = p.expires !== null && p.expires.getTime() > Date.now();
-                    return (
-                      <Row key={p.id}>
-                        <Td>{personLabel(p)}</Td>
-                        <Td dim>{day(p.joined)}</Td>
-                        <Td>
-                          {p.onboarded ? (
-                            <Pill grade="good">yes</Pill>
-                          ) : (
-                            <Pill grade="idle">no</Pill>
-                          )}
-                        </Td>
-                        <Td dim>{planName(p.plan)}</Td>
-                        <Td right>
-                          {p.paidMinor > 0 ? money(p.paidMinor, cur) : <span className="text-white/25">—</span>}
-                        </Td>
-                        <Td right dim>
-                          {p.payments || '—'}
-                        </Td>
-                        <Td right dim>
-                          {p.searches ? p.searches.toLocaleString() : '—'}
-                        </Td>
-                        <Td right>
-                          {p.expires === null ? (
-                            <span className="text-white/25">—</span>
-                          ) : (
-                            <Pill grade={live ? 'good' : 'bad'}>
-                              {live ? until(p.expires) : 'lapsed'}
-                            </Pill>
-                          )}
-                        </Td>
-                      </Row>
-                    );
-                  })}
+                  {m.people_list.map((p) => (
+                    <Row key={p.id}>
+                      <Td>{personLabel(p)}</Td>
+                      <Td dim>{day(p.joined)}</Td>
+                      <Td>
+                        {p.onboarded ? (
+                          <Pill grade="good">yes</Pill>
+                        ) : (
+                          <Pill grade="idle">no</Pill>
+                        )}
+                      </Td>
+                      <Td right dim>
+                        {p.savedListings || '—'}
+                      </Td>
+                      <Td right dim>
+                        {p.savedSearches || '—'}
+                      </Td>
+                      <Td right dim>
+                        {p.searches ? p.searches.toLocaleString() : '—'}
+                      </Td>
+                    </Row>
+                  ))}
                 </tbody>
               </table>
             </div>
@@ -497,40 +313,7 @@ export default async function AdminPage() {
       </div>
 
       {/* --------------------------------------------------------- problems */}
-      <div className="mt-3 grid gap-3 lg:grid-cols-2">
-        <Panel title="Payments needing attention">
-          {m.troubles.length === 0 ? (
-            <Empty>Nothing stuck.</Empty>
-          ) : (
-            <table className="w-full">
-              <thead>
-                <tr>
-                  <Th>Person</Th>
-                  <Th>Status</Th>
-                  <Th right>Amount</Th>
-                  <Th right>When</Th>
-                </tr>
-              </thead>
-              <tbody>
-                {m.troubles.map((t) => (
-                  <Row key={t.reference}>
-                    <Td>{t.email ?? t.reference.slice(0, 16)}</Td>
-                    <Td>
-                      <Pill grade={t.status === 'pending' ? 'warn' : 'bad'}>{t.status}</Pill>
-                    </Td>
-                    <Td right dim>
-                      {money(t.minor, cur)}
-                    </Td>
-                    <Td right dim>
-                      {ago(t.at)}
-                    </Td>
-                  </Row>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </Panel>
-
+      <div className="mt-3">
         <Panel title="Sources failing">
           {m.crawl.failures.length === 0 ? (
             <Empty>Every source is healthy.</Empty>

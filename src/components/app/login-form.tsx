@@ -8,15 +8,13 @@ import { Button } from '@/components/ui/button';
 export function LoginForm({
   googleEnabled,
   missingEnv = [],
-  plan,
 }: {
   googleEnabled: boolean;
   missingEnv?: string[];
-  plan?: string;
 }) {
   const [busy, setBusy] = useState(false);
 
-  const callbackUrl = plan ? `/onboarding?plan=${encodeURIComponent(plan)}` : '/onboarding';
+  const callbackUrl = '/onboarding';
 
   if (!googleEnabled || missingEnv.length > 0) {
     const vars =

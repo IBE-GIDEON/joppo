@@ -171,7 +171,6 @@ export interface ListingDto {
   deadline: string | null;
   postedAt: string;
   source: string;
-  locked: boolean;
   saved: boolean;
 }
 
@@ -181,18 +180,13 @@ export interface SearchResult {
   page: number;
   pageSize: number;
   hasMore: boolean;
-  locked: boolean;
 }
 
 /**
- * Joppo has no free tier. For an unsubscribed caller the sensitive fields are
- * never read out of the database at all: the select list itself changes, so
- * there is nothing in the response payload to un-blur. This is the flaw that
- * blur-only paywalls leave open.
+ * Search active listings with full source details and bookmark state.
  */
 export async function runSearch(
   input: SearchInput,
-  unlocked: boolean,
   userId?: string | null,
 ): Promise<SearchResult> {
   const base = buildWhere(input);
@@ -213,6 +207,10 @@ export async function runSearch(
         id: true,
         category: true,
         title: true,
+        description: true,
+        applyUrl: true,
+        companyName: true,
+        company: { select: { name: true, slug: true, logoUrl: true, industry: true } },
         locations: true,
         tags: true,
         remote: true,
@@ -230,25 +228,12 @@ export async function runSearch(
         source: true,
         // Only this user's bookmark row, so the card can render its state.
         ...(userId ? { saved: { where: { userId }, select: { id: true }, take: 1 } } : {}),
-        // Locked fields. Requested only when the caller has paid.
-        ...(unlocked
-          ? {
-              description: true,
-              applyUrl: true,
-              companyName: true,
-              company: { select: { name: true, slug: true, logoUrl: true, industry: true } },
-            }
-          : {}),
       },
     }),
   ]);
 
   const items = rows.map((row): ListingDto => {
     const anyRow = row as typeof row & {
-      description?: string;
-      applyUrl?: string;
-      companyName?: string | null;
-      company?: { name: string; slug: string; logoUrl: string | null; industry: string | null } | null;
       saved?: { id: string }[];
     };
 
@@ -256,16 +241,14 @@ export async function runSearch(
       id: row.id,
       category: row.category as Category,
       title: row.title,
-      excerpt: unlocked ? (anyRow.description ?? '').slice(0, 260) : '',
-      applyUrl: unlocked ? (anyRow.applyUrl ?? null) : null,
-      company: unlocked
-        ? {
-            name: anyRow.company?.name ?? anyRow.companyName ?? null,
-            slug: anyRow.company?.slug ?? null,
-            logoUrl: anyRow.company?.logoUrl ?? null,
-            industry: anyRow.company?.industry ?? null,
-          }
-        : { name: null, slug: null, logoUrl: null, industry: null },
+      excerpt: (row.description ?? '').slice(0, 260),
+      applyUrl: row.applyUrl ?? null,
+      company: {
+        name: row.company?.name ?? row.companyName ?? null,
+        slug: row.company?.slug ?? null,
+        logoUrl: row.company?.logoUrl ?? null,
+        industry: row.company?.industry ?? null,
+      },
       locations: toList(row.locations),
       tags: toList(row.tags).slice(0, 6),
       remote: row.remote,
@@ -277,7 +260,6 @@ export async function runSearch(
       deadline: row.deadline ? row.deadline.toISOString() : null,
       postedAt: row.postedAt.toISOString(),
       source: row.source,
-      locked: !unlocked,
       saved: (anyRow.saved?.length ?? 0) > 0,
     };
   });
@@ -288,11 +270,10 @@ export async function runSearch(
     page: input.page,
     pageSize: input.pageSize,
     hasMore: skip + items.length < total,
-    locked: !unlocked,
   };
 }
 
-/** Count matches for a saved profile. Used for the number shown at the paywall. */
+/** Count matches for a saved profile. */
 export async function countMatches(input: Partial<SearchInput>): Promise<number> {
   const parsed = searchSchema.parse({ sort: 'NEWEST', page: 1, pageSize: 24, ...input });
   return prisma.listing.count({ where: buildWhere(parsed) });
@@ -308,9 +289,7 @@ export interface ProfileLike {
 }
 
 /**
- * One place that turns saved onboarding answers into a query. The paywall
- * count, the locked preview and the first search all call this, so the number
- * the user is sold on is the number they get.
+ * Turns saved onboarding answers into a search query.
  */
 export function profileToSearch(profile: ProfileLike | null): SearchInput {
   const categories = toList(profile?.categories).filter((c): c is Category =>

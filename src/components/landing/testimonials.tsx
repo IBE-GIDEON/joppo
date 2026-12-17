@@ -11,12 +11,7 @@ interface Testimonial {
 /**
  * DRAFTS AWAITING SIGN-OFF.
  *
- * The names and platforms are yours. The wording is mine, written from the
- * outcomes you described, so treat each line as a draft to send to that person
- * for approval rather than as something they have said. Get a yes from each of
- * the ten, edit the wording to sound like them, and delete any row that does
- * not get one. Reviews attributed to a named person who never gave them are
- * what gets a payment processor to close an account.
+ * Get approval from each named person and replace with their final wording.
  */
 const TESTIMONIALS: Testimonial[] = [
   {
@@ -59,7 +54,7 @@ const TESTIMONIALS: Testimonial[] = [
     context: 'Frontend developer',
     platform: 'bluesky',
     quote:
-      'I almost did not bother paying the three dollars. It is the best three dollars I have ever spent on my career.',
+      'I almost did not bother trying another search tool. It turned out to be the best thing I have used in my career.',
   },
   {
     name: 'Emmanuel',

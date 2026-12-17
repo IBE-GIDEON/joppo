@@ -26,10 +26,8 @@ interface Answers {
 
 export function OnboardingWizard({
   totalListings,
-  plan,
 }: {
   totalListings: number;
-  plan?: string;
 }) {
   const router = useRouter();
   const [step, setStep] = useState(0);
@@ -94,7 +92,7 @@ export function OnboardingWizard({
         throw new Error(body.error || 'Could not save your answers.');
       }
 
-      router.push(plan ? `/unlock?plan=${encodeURIComponent(plan)}` : '/unlock');
+      router.push('/search?welcome=1');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong.');
       setBusy(false);

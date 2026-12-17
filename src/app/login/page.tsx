@@ -12,7 +12,7 @@ export const dynamic = 'force-dynamic';
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ plan?: string; error?: string }>;
+  searchParams: Promise<{ error?: string }>;
 }) {
   const params = await searchParams;
   const authConfig = getAuthConfigStatus();
@@ -55,7 +55,6 @@ export default async function LoginPage({
         <LoginForm
           googleEnabled={authConfig.hasGoogle}
           missingEnv={authConfig.missing}
-          plan={params.plan}
         />
       </div>
 

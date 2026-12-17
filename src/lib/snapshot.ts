@@ -3,8 +3,8 @@ import { prisma } from '@/lib/db';
 /**
  * Write down the numbers that cannot be recovered later.
  *
- * Signups and revenue can always be recounted, because every row carries its
- * own timestamp. Database size and catalogue size cannot: they are facts about
+ * Signups can always be recounted, because every row carries its own
+ * timestamp. Database size and catalogue size cannot: they are facts about
  * right now, and once the moment passes there is nothing left to measure. So a
  * reading is taken at the end of every crawl, and the growth rate on the admin
  * dashboard is the difference between two of them rather than a guess.
@@ -16,20 +16,14 @@ export interface SnapshotResult {
   dbBytes: number;
   listings: number;
   users: number;
-  activeSubs: number;
-  grossMinor: number;
 }
 
 export async function takeSnapshot(): Promise<SnapshotResult | null> {
   try {
     const rows = await prisma.$queryRawUnsafe<Record<string, unknown>[]>(`
-      SELECT pg_database_size(current_database())::float8              AS bytes,
-             (SELECT COUNT(*)::int FROM "Listing" WHERE active)        AS listings,
-             (SELECT COUNT(*)::int FROM "User")                        AS users,
-             (SELECT COUNT(*)::int FROM "Subscription"
-               WHERE status = 'active' AND "currentPeriodEnd" > now()) AS active_subs,
-             (SELECT COALESCE(SUM(amount), 0)::int FROM "Payment"
-               WHERE status = 'success')                               AS gross_minor`);
+      SELECT pg_database_size(current_database())::float8        AS bytes,
+             (SELECT COUNT(*)::int FROM "Listing" WHERE active)  AS listings,
+             (SELECT COUNT(*)::int FROM "User")                  AS users`);
 
     const row = rows[0];
     if (!row) return null;
@@ -38,8 +32,6 @@ export async function takeSnapshot(): Promise<SnapshotResult | null> {
       dbBytes: Number(row.bytes ?? 0),
       listings: Number(row.listings ?? 0),
       users: Number(row.users ?? 0),
-      activeSubs: Number(row.active_subs ?? 0),
-      grossMinor: Number(row.gross_minor ?? 0),
     };
 
     await prisma.snapshot.create({
@@ -47,8 +39,6 @@ export async function takeSnapshot(): Promise<SnapshotResult | null> {
         dbBytes: BigInt(Math.round(result.dbBytes)),
         listings: result.listings,
         users: result.users,
-        activeSubs: result.activeSubs,
-        grossMinor: result.grossMinor,
       },
     });
 

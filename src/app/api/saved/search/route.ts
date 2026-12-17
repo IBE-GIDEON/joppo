@@ -2,7 +2,6 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { prisma } from '@/lib/db';
 import { currentUserId } from '@/lib/auth';
-import { getEntitlement } from '@/lib/entitlement';
 import { searchSchema } from '@/lib/search';
 
 export const dynamic = 'force-dynamic';
@@ -16,21 +15,14 @@ const createPayload = z.object({
   filters: searchSchema.partial(),
 });
 
-async function requirePaidUser() {
+async function requireUser() {
   const userId = await currentUserId();
   if (!userId) return { error: NextResponse.json({ error: 'Sign in first.' }, { status: 401 }) };
-
-  const entitlement = await getEntitlement(userId);
-  if (!entitlement.subscribed) {
-    return {
-      error: NextResponse.json({ error: 'Saved searches require an active plan.' }, { status: 402 }),
-    };
-  }
   return { userId };
 }
 
 export async function GET() {
-  const gate = await requirePaidUser();
+  const gate = await requireUser();
   if (gate.error) return gate.error;
 
   const rows = await prisma.savedSearch.findMany({
@@ -53,7 +45,7 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
-  const gate = await requirePaidUser();
+  const gate = await requireUser();
   if (gate.error) return gate.error;
 
   const parsed = createPayload.safeParse(await req.json().catch(() => ({})));
@@ -93,7 +85,7 @@ export async function POST(req: Request) {
 }
 
 export async function DELETE(req: Request) {
-  const gate = await requirePaidUser();
+  const gate = await requireUser();
   if (gate.error) return gate.error;
 
   const id = new URL(req.url).searchParams.get('id');

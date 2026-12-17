@@ -3,7 +3,7 @@ import { ArrowLeft } from 'lucide-react';
 import { Wordmark } from '@/components/landing/wordmark';
 import { LEGAL } from '@/lib/legal';
 
-/** Shared shell so the three policy pages read as one document set. */
+/** Shared shell so the policy pages read as one document set. */
 export function LegalPage({
   title,
   summary,
@@ -51,9 +51,6 @@ export function LegalPage({
           </Link>
           <Link href="/privacy" className="text-white/40 transition-colors hover:text-white/80">
             Privacy Policy
-          </Link>
-          <Link href="/refunds" className="text-white/40 transition-colors hover:text-white/80">
-            Refund Policy
           </Link>
         </nav>
       </div>

@@ -79,14 +79,10 @@ function toRequest(f: Filters) {
 
 export function SearchApp({
   defaults,
-  justUnlocked,
-  expiresAt,
-  plan,
+  justOnboarded,
 }: {
   defaults: Defaults;
-  justUnlocked: boolean;
-  expiresAt: string | null;
-  plan: string | null;
+  justOnboarded: boolean;
 }) {
   const [filters, setFilters] = useState<Filters>({
     q: '',
@@ -110,7 +106,7 @@ export function SearchApp({
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [banner, setBanner] = useState(justUnlocked);
+  const [banner, setBanner] = useState(justOnboarded);
   const [limited, setLimited] = useState<string | null>(null);
 
   const requestId = useRef(0);
@@ -150,7 +146,7 @@ export function SearchApp({
         setPage(nextPage);
       } catch {
         if (id === requestId.current) {
-          setResult({ items: [], total: 0, page: 1, pageSize: PAGE_SIZE, hasMore: false, locked: false });
+          setResult({ items: [], total: 0, page: 1, pageSize: PAGE_SIZE, hasMore: false });
           if (!append) setItems([]);
         }
       } finally {
@@ -191,7 +187,6 @@ export function SearchApp({
         'Delete your account?',
         '',
         'This removes your sign-in, your saved listings and saved searches, and your preferences.',
-        'Any remaining paid access is lost and is not refunded automatically.',
         'This cannot be undone.',
       ].join('\n'),
     );
@@ -346,13 +341,15 @@ export function SearchApp({
               </Button>
             </PopoverTrigger>
             <PopoverContent align="end" className="w-56">
-              <p className="px-1 pb-2 text-[12px] text-white/45">
-                {plan ? `${titleCase(plan)} plan` : 'Active'}
-                {expiresAt ? ` · renews ${new Date(expiresAt).toLocaleDateString()}` : ''}
-              </p>
+              <a
+                href="/onboarding?edit=1"
+                className="block w-full rounded-[4px] px-2.5 py-2 text-left text-[13px] text-white/70 hover:bg-white/[0.06] hover:text-white"
+              >
+                Edit preferences
+              </a>
               <button
                 onClick={() => void signOut({ callbackUrl: '/' })}
-                className="w-full rounded-[4px] px-2.5 py-2 text-left text-[13px] text-white/70 hover:bg-white/[0.06] hover:text-white"
+                className="mt-0.5 w-full rounded-[4px] px-2.5 py-2 text-left text-[13px] text-white/70 hover:bg-white/[0.06] hover:text-white"
               >
                 Sign out
               </button>

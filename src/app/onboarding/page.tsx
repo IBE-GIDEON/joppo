@@ -11,7 +11,7 @@ export const dynamic = 'force-dynamic';
 export default async function OnboardingPage({
   searchParams,
 }: {
-  searchParams: Promise<{ plan?: string; edit?: string }>;
+  searchParams: Promise<{ edit?: string }>;
 }) {
   const params = await searchParams;
   const userId = await currentUserId();
@@ -21,7 +21,7 @@ export default async function OnboardingPage({
 
   // Finished already and not deliberately editing: move them along.
   if (entitlement.onboarded && !params.edit) {
-    redirect(entitlement.subscribed ? '/search' : '/unlock');
+    redirect('/search');
   }
 
   const totals = await prisma.listing.count({ where: { active: true } });
@@ -32,7 +32,7 @@ export default async function OnboardingPage({
 
       <div className="relative mx-auto flex max-w-lg flex-col items-center">
         <Wordmark className="mb-10" />
-        <OnboardingWizard totalListings={totals} plan={params.plan} />
+        <OnboardingWizard totalListings={totals} />
       </div>
     </main>
   );

@@ -3,7 +3,6 @@ import { Hero } from '@/components/landing/hero';
 import { Categories } from '@/components/landing/categories';
 import { How } from '@/components/landing/how';
 import { Testimonials } from '@/components/landing/testimonials';
-import { Pricing } from '@/components/landing/pricing';
 import { Faq } from '@/components/landing/faq';
 import { ClosingCta, Footer } from '@/components/landing/footer';
 import { prisma } from '@/lib/db';
@@ -52,7 +51,6 @@ export default async function LandingPage() {
       <Categories counts={counts.byCategory} />
       <How />
       <Testimonials />
-      <Pricing />
       <Faq />
       <ClosingCta />
       <Footer />

@@ -19,16 +19,12 @@ const QA = [
     a: 'Grants covers public funding calls, tenders and requests for proposals. Partnerships covers reseller, distributor, affiliate and channel openings that companies publish on their own partner pages. Investment covers accelerators, pitch competitions and open investor calls. Contracts covers freelance briefs and requests for quotation.',
   },
   {
-    q: 'Why is there no free tier?',
-    a: 'Running the crawlers costs money, and a free tier would mean deliberately showing you a worse product in order to sell you a better one. Instead the week pass is three dollars, which is less than the time you would lose on one bad application.',
-  },
-  {
     q: 'Which countries do you cover?',
     a: 'Every organisation we can reach that publishes in English, which today means heavy coverage of the United States, United Kingdom, European Union, and remote-first companies hiring globally. Remote is a first-class filter, not an afterthought.',
   },
   {
-    q: 'Can I cancel?',
-    a: 'Yes, at any time, and access runs to the end of the period you paid for. There is no auto-renew trap and no cancellation form to hunt for.',
+    q: 'How do I get started?',
+    a: 'Sign in with Google, answer a few quick questions about what you are looking for, and go straight into the live search index.',
   },
 ];
 
