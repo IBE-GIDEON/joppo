@@ -11,10 +11,12 @@
     "db:studio": "prisma studio",
     "seed": "tsx src/scrapers/run.ts --seed",
     "ingest": "tsx src/scrapers/run.ts",
-    "ingest:jobs": "tsx src/scrapers/run.ts --only=JOB",
-    "ingest:grants": "tsx src/scrapers/run.ts --only=GRANT",
+    "ingest:telegram": "tsx src/scrapers/run.ts --kind=telegram_account",
+    "ingest:telegram-public": "tsx src/scrapers/run.ts --kind=telegram_public",
+    "tg:auth": "tsx src/scrapers/telegram-auth.ts",
+    "tg:list": "tsx src/scrapers/telegram-auth.ts --list",
+    "sources": "tsx src/scrapers/sources-cli.ts",
     "db:indexes": "node scripts/apply-indexes.mjs",
-    "discover": "tsx src/scrapers/discover-cli.ts",
     "cf:build": "opennextjs-cloudflare build",
     "cf:preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview",
     "cf:deploy": "opennextjs-cloudflare build && opennextjs-cloudflare deploy",
@@ -42,6 +44,7 @@
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "tailwind-merge": "2.5.4",
+    "teleproto": "^1.237.0",
     "zod": "3.23.8"
   },
   "devDependencies": {

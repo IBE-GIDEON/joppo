@@ -8,70 +8,68 @@ export interface SourceSeed {
 }
 
 /**
- * The starting crawl list. Every entry below was checked against its live
- * endpoint. Add to it freely: `npm run seed` upserts, it never duplicates.
+ * OFM Chatter crawl list — Telegram (connected accounts + public channels)
+ * and OFM web boards ONLY. No general corporate or non-chatter jobs.
  *
- * Adding a company is one line. Find its board token in the URL of its own
- * careers page, for example boards.greenhouse.io/<token> or
- * jobs.ashbyhq.com/<token>.
+ * Adding a new Telegram group or web board:
+ *   npm run sources -- add telegram_public <channel_username> "Label"
+ *   npm run sources -- add telegram_account main:@group_username "Label"
+ *   npm run sources -- add telegram_account main:-1001234567890 "Private Group"
+ *   npm run sources -- add ofm_jsonld https://agency-site.com/careers "Agency"
+ *   npm run sources -- add ofm_rss https://feed-url.com/rss "Feed"
  */
 export const SOURCE_SEEDS: SourceSeed[] = [
-  // ---------------------------------------------------------- greenhouse
-  ...[
-    ['stripe', 'Stripe'],
-    ['figma', 'Figma'],
-    ['databricks', 'Databricks'],
-    ['coinbase', 'Coinbase'],
-    ['dropbox', 'Dropbox'],
-    ['reddit', 'Reddit'],
-    ['cloudflare', 'Cloudflare'],
-    ['discord', 'Discord'],
-    ['brex', 'Brex'],
-    ['asana', 'Asana'],
-    ['samsara', 'Samsara'],
-    ['affirm', 'Affirm'],
-    ['airtable', 'Airtable'],
-    ['anthropic', 'Anthropic'],
-    ['instacart', 'Instacart'],
-    ['robinhood', 'Robinhood'],
-    ['duolingo', 'Duolingo'],
-    ['wise', 'Wise'],
-    ['gusto', 'Gusto'],
-    ['flexport', 'Flexport'],
-    ['lyft', 'Lyft'],
-  ].map(([token, label]) => ({ kind: 'greenhouse', token, label, category: 'JOB' as Category })),
+  // ---------------------------------------------------------- Telegram connected accounts
+  // Auto-scans all joined OFM/chatter groups & channels across every connected
+  // Telegram account (TELEGRAM_SESSION / TELEGRAM_SESSION_1..N / TELEGRAM_ACCOUNTS)
+  // plus any explicit chat IDs/@usernames in TELEGRAM_GROUPS.
+  // Skips cleanly until you connect your first account via `npm run tg:auth`.
+  {
+    kind: 'telegram_account',
+    token: '*',
+    label: 'Telegram Accounts (All OFM Groups)',
+    category: 'JOB',
+  },
 
-  // ---------------------------------------------------------- lever
-  ...[
-    ['spotify', 'Spotify'],
-    ['palantir', 'Palantir'],
-    ['matchgroup', 'Match Group'],
-    ['shieldai', 'Shield AI'],
-  ].map(([token, label]) => ({ kind: 'lever', token, label, category: 'JOB' as Category })),
+  // ---------------------------------------------------------- Telegram public channels
+  // Works immediately with zero Telegram credentials via https://t.me/s/<username>.
+  // Add any public OFM chatter channel username here or via `npm run sources -- add`.
+  {
+    kind: 'telegram_public',
+    token: 'onlyfanschatters',
+    label: 'Telegram: OnlyFans Chatters Hiring',
+    category: 'JOB',
+  },
+  {
+    kind: 'telegram_public',
+    token: 'chatterjobs',
+    label: 'Telegram: OFM Chatter Jobs',
+    category: 'JOB',
+  },
 
-  // ---------------------------------------------------------- ashby
-  ...[
-    ['openai', 'OpenAI'],
-    ['ramp', 'Ramp'],
-    ['linear', 'Linear'],
-    ['vanta', 'Vanta'],
-    ['posthog', 'PostHog'],
-    ['supabase', 'Supabase'],
-    ['replit', 'Replit'],
-    ['perplexity', 'Perplexity'],
-  ].map(([token, label]) => ({ kind: 'ashby', token, label, category: 'JOB' as Category })),
-
-  // ---------------------------------------------------------- smartrecruiters
-  { kind: 'smartrecruiters', token: 'BoschGroup', label: 'Bosch', category: 'JOB' },
-
-  // ---------------------------------------------------------- grants and tenders
-  // "*" pulls every currently posted opportunity rather than filtering by keyword.
-  { kind: 'grantsgov', token: '*', label: 'Grants.gov', category: 'GRANT' },
-
-  // ---------------------------------------------------------- partnerships / investment
-  // No public API exists for these yet, so they load from a local file.
-  // Replace or extend src/scrapers/data/*.json, or add a `jsonld` source
-  // pointing at a page that publishes schema.org markup.
-  { kind: 'curated', token: 'partnerships.json', label: 'Partner programmes', category: 'PARTNERSHIP' },
-  { kind: 'curated', token: 'investment.json', label: 'Investment calls', category: 'INVESTMENT' },
+  // ---------------------------------------------------------- OFM web ("net") boards
+  {
+    kind: 'ofmjobs',
+    token: 'chatter',
+    label: 'OFMJobs (Chatters)',
+    category: 'JOB',
+  },
+  {
+    kind: 'ofmjob',
+    token: 'chatter',
+    label: 'OFMJob.com (Chatters)',
+    category: 'JOB',
+  },
+  {
+    kind: 'ofm_jsonld',
+    token: 'https://chatterapply.com/',
+    label: 'ChatterApply',
+    category: 'JOB',
+  },
+  {
+    kind: 'ofm_jsonld',
+    token: 'https://lovanetwork.com/',
+    label: 'LovaNetwork',
+    category: 'JOB',
+  },
 ];

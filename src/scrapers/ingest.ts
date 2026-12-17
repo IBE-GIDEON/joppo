@@ -1,30 +1,33 @@
 /**
- * The ingestion engine, callable from both the CLI and the hourly cron route.
+ * The OFM Chatter ingestion engine, callable from both the CLI and the cron route.
  *
- * Serverless functions have a hard time limit, so a run never tries to crawl
- * everything. It takes the least-recently-crawled sources first and stops when
- * either the batch size or the time budget is reached. Run it often enough and
- * every source stays fresh without any single invocation running long.
+ * Crawls ONLY OFM chatter sources across Telegram (connected user accounts +
+ * public channels) and OFM web boards. Every source is bounded by time budget,
+ * persists in parallel, and retires listings that vanish from their board.
  */
 import { prisma } from '../lib/db';
 import { pool, positiveInt, type Adapter, type RawListing } from './core';
-import { greenhouse, lever, ashby, workable, smartrecruiters, recruitee } from './adapters/ats';
-import { grantsgov, jsonld, curated } from './adapters/open';
+import {
+  telegram_public,
+  telegram_account,
+  disconnectTelegramClients,
+} from './adapters/telegram';
+import { ofmjobs, ofmjob, ofm_jsonld, ofm_rss, ofm_reddit } from './adapters/ofm-web';
 import { fromList } from '../lib/utils';
 import { isCategory } from '../lib/types';
 import { SOURCE_SEEDS } from './sources';
 
 const ADAPTERS: Record<string, Adapter> = {
-  greenhouse,
-  lever,
-  ashby,
-  workable,
-  smartrecruiters,
-  recruitee,
-  grantsgov,
-  jsonld,
-  curated,
+  telegram_public,
+  telegram_account,
+  ofmjobs,
+  ofmjob,
+  ofm_jsonld,
+  ofm_rss,
+  ofm_reddit,
 };
+
+export const OFM_ADAPTER_KINDS = Object.keys(ADAPTERS);
 
 export interface IngestOptions {
   /** Max sources to crawl in this run. */
@@ -43,7 +46,6 @@ export interface IngestOptions {
 }
 
 export interface IngestResult {
-  /** Diagnostics: what the crawl list looked like before and after. */
   sourcesTotal: number;
   sourcesEnabled: number;
   sourcesSeeded: number;
@@ -57,9 +59,6 @@ export interface IngestResult {
   perSource: { source: string; count: number; error?: string }[];
 }
 
-// Caches the in-flight promise, not the finished id. Listings are persisted in
-// parallel and every listing on a board shares one company, so caching only the
-// result would let a dozen identical upserts race before the first one landed.
 const companyCache = new Map<string, Promise<string | null>>();
 
 async function upsertCompany(raw: RawListing): Promise<string | null> {
@@ -71,7 +70,6 @@ async function upsertCompany(raw: RawListing): Promise<string | null> {
   if (inFlight) return inFlight;
 
   const work = upsertCompanyNow(raw, slug, name).catch((err) => {
-    // Do not cache a failure: the next listing should be free to try again.
     companyCache.delete(slug);
     throw err;
   });
@@ -105,7 +103,6 @@ async function upsertCompanyNow(
   return company.id;
 }
 
-/** A contract role found on a career page belongs in Contracts, not Jobs. */
 function resolveCategory(raw: RawListing): string {
   if (raw.category === 'JOB' && raw.employmentType === 'CONTRACT') return 'CONTRACT';
   return raw.category;
@@ -124,8 +121,8 @@ async function persist(raw: RawListing, sourceId: string | null): Promise<boolea
     companyId,
     companyName: raw.companyName ?? null,
     locations: fromList(raw.locations),
-    remote: raw.remote ?? false,
-    workArrangement: raw.workArrangement ?? null,
+    remote: raw.remote ?? true,
+    workArrangement: raw.workArrangement ?? 'Remote',
     employmentType: raw.employmentType ?? null,
     seniority: raw.seniority ?? null,
     tags: fromList(raw.tags),
@@ -153,8 +150,17 @@ async function persist(raw: RawListing, sourceId: string | null): Promise<boolea
   return true;
 }
 
-/** Load the crawl list. Safe to call repeatedly; it upserts. */
+/**
+ * Load the OFM chatter crawl list and disable any legacy non-OFM sources.
+ * Safe to call repeatedly; it upserts.
+ */
 export async function seedSources(): Promise<number> {
+  // Disable legacy corporate ATS / Grants.gov / non-OFM sources so only OFM chatter sources crawl.
+  await prisma.source.updateMany({
+    where: { kind: { notIn: OFM_ADAPTER_KINDS } },
+    data: { enabled: false },
+  });
+
   for (const seed of SOURCE_SEEDS) {
     await prisma.source.upsert({
       where: { kind_token: { kind: seed.kind, token: seed.token } },
@@ -163,6 +169,7 @@ export async function seedSources(): Promise<number> {
         token: seed.token,
         label: seed.label ?? null,
         category: seed.category,
+        enabled: true,
       },
       update: { label: seed.label ?? null, category: seed.category, enabled: true },
     });
@@ -170,20 +177,6 @@ export async function seedSources(): Promise<number> {
   return SOURCE_SEEDS.length;
 }
 
-/**
- * A single source must not be able to consume a whole run.
- *
- * The run deadline was only ever checked between sources, and an adapter walks
- * a board listing by listing: one big board can therefore fetch for many
- * minutes on its own, sailing past the deadline and letting a scheduler kill
- * the job mid-flight. This bounds the fetch itself.
- *
- * Only the fetch is bounded, deliberately. Retirement happens after the
- * adapter has returned everything it found, so a timeout here throws before
- * any listing is written or aged out; a half-read board can never retire the
- * half it did not reach. The source is stamped with the error like any other
- * failure, so it shows up as failing rather than silently going stale.
- */
 const SOURCE_TIMEOUT_MS = 5 * 60_000;
 
 function withTimeout<T>(work: Promise<T>, ms: number, label: string): Promise<T> {
@@ -216,23 +209,21 @@ export async function runIngestion(options: IngestOptions = {}): Promise<IngestR
   const deadline = timeBudgetMs ? started + timeBudgetMs : 0;
   const persistConcurrency = positiveInt(process.env.INGEST_PERSIST, 8);
 
-  // A fresh deployment has tables but no crawl list. Seed it on the first run
-  // so the catalogue fills itself without anyone running a command by hand.
   let seeded = 0;
-  const sourcesBefore = await prisma.source.count();
-  if (sourcesBefore === 0 || forceSeed) {
+  const ofmSourcesBefore = await prisma.source.count({
+    where: { kind: { in: OFM_ADAPTER_KINDS }, enabled: true },
+  });
+  if (ofmSourcesBefore === 0 || forceSeed) {
     seeded = await seedSources();
-    onLog(`  seeded ${seeded} sources`);
+    onLog(`  seeded ${seeded} OFM chatter sources`);
   }
 
   const sources = await prisma.source.findMany({
     where: {
       enabled: true,
+      kind: kind ? kind : { in: OFM_ADAPTER_KINDS },
       ...(only ? { category: only.toUpperCase() } : {}),
-      ...(kind ? { kind } : {}),
     },
-    // Least recently crawled first, so a partial run still covers everything
-    // over time instead of hammering the same boards.
     orderBy: [{ lastRunAt: { sort: 'asc', nulls: 'first' } }, { id: 'asc' }],
     ...(limit ? { take: limit } : {}),
   });
@@ -243,102 +234,106 @@ export async function runIngestion(options: IngestOptions = {}): Promise<IngestR
   let sourcesRun = 0;
   const perSource: IngestResult['perSource'] = [];
 
-  await pool(sources, concurrency, async (source) => {
-    if (timeBudgetMs && Date.now() - started > timeBudgetMs) return;
+  try {
+    await pool(sources, concurrency, async (source) => {
+      if (timeBudgetMs && Date.now() - started > timeBudgetMs) return;
 
-    const adapter = ADAPTERS[source.kind];
-    const label = `${source.kind}/${source.token}`;
+      const adapter = ADAPTERS[source.kind];
+      const label = `${source.kind}/${source.token}`;
 
-    if (!adapter || !isCategory(source.category)) {
-      perSource.push({ source: label, count: 0, error: 'no adapter or bad category' });
-      return;
-    }
-
-    try {
-      // Whatever is left of the run budget, capped so no one source hogs it.
-      const remaining = timeBudgetMs
-        ? Math.max(1_000, timeBudgetMs - (Date.now() - started))
-        : SOURCE_TIMEOUT_MS;
-
-      const raws = await withTimeout(
-        adapter({
-          token: source.token,
-          label: source.label,
-          category: source.category,
-        }),
-        Math.min(remaining, SOURCE_TIMEOUT_MS),
-        label,
-      );
-
-      // Listings are written in parallel. Each costs two or three round trips
-      // and they used to run strictly one after another, so a large board spent
-      // minutes on pure latency: Databricks returns 873 listings in under three
-      // seconds and then took roughly nine minutes to store them.
-      let saved = 0;
-      let unreached = 0;
-
-      await pool(raws, persistConcurrency, async (raw) => {
-        // The deadline is honoured here too. Checking only between sources let
-        // a single board run long past it, which is how a scheduled run reached
-        // thirty minutes against a twenty-two minute budget and was killed.
-        if (deadline && Date.now() > deadline) {
-          unreached++;
-          return;
-        }
-        try {
-          if (await persist(raw, source.id)) saved++;
-        } catch {
-          // One malformed record must not lose the rest of the batch.
-        }
-      });
-
-      // Anything on this board that we did not just see has been taken down.
-      // Scoped to this board and this run, so a board we have not visited
-      // recently never has its listings aged out by mistake. Guarded on a
-      // non-empty result, so a transient empty response cannot wipe a board,
-      // and on having read the board in full: retiring off a pass the deadline
-      // cut short would kill every listing it never reached.
-      if (saved > 0 && unreached === 0) {
-        const gone = await prisma.listing.updateMany({
-          where: { sourceId: source.id, active: true, fetchedAt: { lt: new Date(runStart) } },
-          data: { active: false, retiredAt: new Date() },
-        });
-        retiredThisRun += gone.count;
-        if (gone.count) onLog(`  --  ${label.padEnd(34)} retired ${gone.count}`);
+      if (!adapter || !isCategory(source.category)) {
+        perSource.push({ source: label, count: 0, error: 'no adapter or bad category' });
+        return;
       }
 
-      listingsUpserted += saved;
-      sourcesRun++;
-      perSource.push({
-        source: label,
-        count: saved,
-        ...(unreached ? { error: `deadline reached, ${unreached} not stored` } : {}),
-      });
-      onLog(
-        `  ok  ${label.padEnd(34)} ${String(saved).padStart(5)}` +
-          (unreached ? `  (${unreached} left for next run)` : ''),
-      );
+      try {
+        const remaining = timeBudgetMs
+          ? Math.max(1_000, timeBudgetMs - (Date.now() - started))
+          : SOURCE_TIMEOUT_MS;
 
-      await prisma.source.update({
-        where: { id: source.id },
-        data: { lastRunAt: new Date(), lastCount: saved, lastError: null },
-      });
-    } catch (err) {
-      sourcesFailed++;
-      const message = err instanceof Error ? err.message : String(err);
-      perSource.push({ source: label, count: 0, error: message.slice(0, 200) });
-      onLog(`  ERR ${label.padEnd(34)} ${message.slice(0, 60)}`);
+        const raws = await withTimeout(
+          adapter({
+            token: source.token,
+            label: source.label,
+            category: source.category,
+          }),
+          Math.min(remaining, SOURCE_TIMEOUT_MS),
+          label,
+        );
 
-      await prisma.source.update({
-        where: { id: source.id },
-        // Still stamp lastRunAt so one broken source cannot block the queue.
-        data: { lastRunAt: new Date(), lastError: message.slice(0, 300) },
-      });
-    }
+        let saved = 0;
+        let unreached = 0;
+
+        await pool(raws, persistConcurrency, async (raw) => {
+          if (deadline && Date.now() > deadline) {
+            unreached++;
+            return;
+          }
+          try {
+            if (await persist(raw, source.id)) saved++;
+          } catch {
+            // One malformed record must not lose the rest of the batch.
+          }
+        });
+
+        // Retire listings that disappeared from web boards; keep Telegram messages
+        // alive until they age out naturally (a quiet chat shouldn't wipe prior posts).
+        const isTelegramSource =
+          source.kind === 'telegram_public' || source.kind === 'telegram_account';
+
+        if (!isTelegramSource && saved > 0 && unreached === 0) {
+          const gone = await prisma.listing.updateMany({
+            where: { sourceId: source.id, active: true, fetchedAt: { lt: new Date(runStart) } },
+            data: { active: false, retiredAt: new Date() },
+          });
+          retiredThisRun += gone.count;
+          if (gone.count) onLog(`  --  ${label.padEnd(34)} retired ${gone.count}`);
+        }
+
+        listingsUpserted += saved;
+        sourcesRun++;
+        perSource.push({
+          source: label,
+          count: saved,
+          ...(unreached ? { error: `deadline reached, ${unreached} not stored` } : {}),
+        });
+        onLog(
+          `  ok  ${label.padEnd(34)} ${String(saved).padStart(5)}` +
+            (unreached ? `  (${unreached} left for next run)` : ''),
+        );
+
+        await prisma.source.update({
+          where: { id: source.id },
+          data: { lastRunAt: new Date(), lastCount: saved, lastError: null },
+        });
+      } catch (err) {
+        sourcesFailed++;
+        const message = err instanceof Error ? err.message : String(err);
+        perSource.push({ source: label, count: 0, error: message.slice(0, 200) });
+        onLog(`  ERR ${label.padEnd(34)} ${message.slice(0, 60)}`);
+
+        await prisma.source.update({
+          where: { id: source.id },
+          data: { lastRunAt: new Date(), lastError: message.slice(0, 300) },
+        });
+      }
+    });
+  } finally {
+    await disconnectTelegramClients();
+  }
+
+  // Age out old Telegram chatter posts (e.g. older than 30 days) and purge retired rows.
+  const tgExpiryDays = positiveInt(process.env.TELEGRAM_LISTING_TTL_DAYS, 30);
+  const tgExpired = await prisma.listing.updateMany({
+    where: {
+      source: 'telegram',
+      active: true,
+      postedAt: { lt: new Date(Date.now() - tgExpiryDays * 86_400_000) },
+    },
+    data: { active: false, retiredAt: new Date() },
   });
+  retiredThisRun += tgExpired.count;
 
-  // Retired rows are kept briefly so a listing that flickers can come back and
-  // so saved bookmarks do not vanish instantly, then deleted to control size.
   let purged = 0;
   if (staleDays > 0) {
     const cutoff = new Date(Date.now() - staleDays * 86_400_000);

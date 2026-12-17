@@ -23,6 +23,7 @@ const nextConfig = {
     '@prisma/adapter-pg-worker',
     '@prisma/pg-worker',
     '.prisma/client',
+    'teleproto',
   ],
 
   webpack: (config) => {
